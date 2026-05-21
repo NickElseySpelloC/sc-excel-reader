@@ -1,6 +1,6 @@
 [project]
 name = "sc-excel-reader"
-version = "1.0.0"
+version = "1.0.1"
 description = "Reading from Excel worksheets, ranges and tables."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -48,8 +48,4 @@ remote="~/Library/CloudStorage/Dropbox/Development/dev_setup/app_config/sc-excel
 patterns = [
     ".env",
     ".vscode/launch.json",
-    "development/*.yaml",
-    "development/*.log",
-    "development/*.json",
-    "tests/config.yaml",
 ]

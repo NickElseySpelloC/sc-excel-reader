@@ -1,12 +1,36 @@
 """ExcelReader class for extracting data from Excel files."""
 
+from __future__ import annotations
+
+import datetime as dt
 import warnings
 import zipfile
 from pathlib import Path
+from typing import Any
 
+import openpyxl
 from openpyxl import load_workbook, workbook
-from openpyxl.utils import range_boundaries
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter, range_boundaries
 from openpyxl.utils.exceptions import InvalidFileException
+
+
+def _prepare_value(value: Any) -> Any:
+    """Ensure cell values are Excel-compatible.
+
+    Args:
+        value: Raw cell value from a data row.
+
+    Returns:
+        The value unchanged, except that ``datetime.date`` instances are
+        converted to ``datetime.datetime`` (required by openpyxl).
+    """
+    if isinstance(value, dt.datetime):
+        return value
+    if isinstance(value, dt.date):
+        # openpyxl needs datetime for date cells to format correctly.
+        return dt.datetime(value.year, value.month, value.day)  # noqa: DTZ001
+    return value
 
 
 class ExcelReader:
@@ -16,26 +40,39 @@ class ExcelReader:
     tables, and named ranges, with robust error handling.
     """
 
-    def __init__(self, file_path: Path | str) -> None:
+    def __init__(self, file_path: Path | str, file_mode: str = "read") -> None:
         """Initialize the ExcelReader with the path to the Excel file.
+
+        Warning: file_mode must be set to 'write' to use the write_table method.
 
         Args:
             file_path: Path to the Excel file, specified as a Path object or string.
+            file_mode: Mode of operation, either 'read' (default) or 'write'.
 
         Raises:
             ImportError: If the file does not exist, is not a valid Excel file.
+            RuntimeError: If file_mode is not 'read' or 'write'.
         """
+        # Validate file_mode
+        if file_mode not in {"read", "write"}:
+            msg = f"Invalid file_mode '{file_mode}'. Must be 'read' or 'write'."
+            raise RuntimeError(msg)
+
         if isinstance(file_path, str):
             file_path = Path(file_path)
-        if not file_path.is_file():
-            msg = f"File {file_path} does not exist or is not a valid file."
-            raise ImportError(msg)
 
-        # Check extension to see if it's an Excel file
-        if file_path.suffix.lower() not in {".xlsx", ".xlsm", ".xlsb"}:
-            msg = f"File {file_path} is not a valid Excel file."
-            raise ImportError(msg)
+        # If read mode, check if file exists and is a valid Excel file
+        if file_mode == "read":
+            if not file_path.is_file():
+                msg = f"File {file_path} does not exist or is not a valid file."
+                raise ImportError(msg)
 
+            # Check extension to see if it's an Excel file
+            if file_path.suffix.lower() not in {".xlsx", ".xlsm", ".xlsb"}:
+                msg = f"File {file_path} is not a valid Excel file."
+                raise ImportError(msg)
+
+        self.file_mode = file_mode
         self.file_path = file_path
 
     def load_excel_workbook(self, *, data_only: bool = True, read_only: bool = False) -> workbook.Workbook:
@@ -305,3 +342,82 @@ class ExcelReader:
             raise ImportError(msg) from e
 
         return data
+
+    def write_table(
+        self,
+        sheet_name: str,
+        table_name: str,
+        columns: list[str],
+        rows: list[list[Any]],
+        *,
+        freeze_header: bool = True,
+    ) -> None:
+        """Write a list of rows to an Excel file as a formatted table.
+
+        If the file already exists, it will be overwritten. The method creates a new workbook and a
+        new sheet with the specified name and writes the data as an Excel Table (ListObject) with
+        the given table name.
+
+        See the test_write_table() test case for an example of how to use this method.
+
+        Args:
+            sheet_name:  Name of the worksheet.
+            table_name:  Name of the Excel Table (ListObject) created on the sheet.
+            columns:     List of column header strings.
+            rows:        List of row data (each row is a list aligned with columns).
+            freeze_header: Whether to freeze the first row.
+
+        Raises:
+            RuntimeError: If the ExcelReader instance is not in 'write' mode.
+        """
+        if self.file_mode != "write":
+            msg = f"ExcelReader instance initialized in '{self.file_mode}' mode. Cannot write to file."
+            raise RuntimeError(msg)
+        self.file_path.parent.mkdir(parents=True, exist_ok=True)
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        assert ws is not None
+        ws.title = sheet_name
+
+        # Write header row.
+        header_fill = PatternFill("solid", fgColor="4472C4")
+        header_font = Font(bold=True, color="FFFFFF")
+        for col_idx, col_name in enumerate(columns, start=1):
+            cell = ws.cell(row=1, column=col_idx, value=col_name)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center")
+
+        # Write data rows.
+        for row_idx, row in enumerate(rows, start=2):
+            for col_idx, value in enumerate(row, start=1):
+                cell = ws.cell(row=row_idx, column=col_idx, value=_prepare_value(value))
+                cell.alignment = Alignment(horizontal="left")
+
+        # Create an Excel Table.
+        if rows:
+            last_col = get_column_letter(len(columns))
+            last_row = len(rows) + 1
+            table_ref = f"A1:{last_col}{last_row}"
+            table = openpyxl.worksheet.table.Table(displayName=table_name, ref=table_ref)  # pyright: ignore[reportAttributeAccessIssue]
+            table.tableStyleInfo = openpyxl.worksheet.table.TableStyleInfo(  # pyright: ignore[reportAttributeAccessIssue]
+                name="TableStyleMedium9", showFirstColumn=False,
+                showLastColumn=False, showRowStripes=True, showColumnStripes=False,
+            )
+            ws.add_table(table)
+
+        # Auto-size columns (approximate).
+        for col_idx, col_name in enumerate(columns, start=1):
+            col_letter = get_column_letter(col_idx)
+            max_len = len(col_name)
+            for row_idx in range(2, min(len(rows) + 2, 202)):  # sample first 200 rows
+                val = ws.cell(row=row_idx, column=col_idx).value
+                if val is not None:
+                    max_len = max(max_len, len(str(val)))
+            ws.column_dimensions[col_letter].width = min(max_len + 2, 40)
+
+        if freeze_header:
+            ws.freeze_panes = "A2"
+
+        wb.save(self.file_path)
