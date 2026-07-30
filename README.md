@@ -2,7 +2,7 @@
 
 This library provides functions for reading from Excel worksheets, ranges and tables.
 
-Please see the [GitHub pages](https://nickelseyspelloc.github.io/sc-excel-reader/) for complete documentation.
+Please see the [GitHub pages](https://spello-consulting.github.io/sc-excel-reader/) for complete documentation.
 
 ## Development Environment
 

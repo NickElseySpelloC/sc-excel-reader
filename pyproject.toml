@@ -1,6 +1,6 @@
 [project]
 name = "sc-excel-reader"
-version = "1.0.2"
+version = "1.0.3"
 description = "Reading from Excel worksheets, ranges and tables."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -32,8 +32,8 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/NickElseySpelloC"
-Repository = "https://github.com/NickElseySpelloC/sc-excel-reader"
+Homepage = "https://github.com/Spello-Consulting"
+Repository = "https://github.com/Spello-Consulting/sc-excel-reader"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
